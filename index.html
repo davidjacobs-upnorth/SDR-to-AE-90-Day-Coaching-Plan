@@ -648,11 +648,7 @@ What I need from my manager:</div></div>
     return 1;
   }
 
-  // --- Storage helpers ---
-  // In-memory fallback store
-  const memStore = {};
-  const hasStorage = typeof window.storage !== 'undefined' && window.storage !== null;
-
+  // --- Storage helpers (localStorage — works on hosted sites) ---
   function storageKey(week) { return `sdr-ae-scorecard-w${week}`; }
 
   function collectData(week) {
@@ -670,53 +666,30 @@ What I need from my manager:</div></div>
     return data;
   }
 
-  async function saveData() {
+  function saveData() {
     const week = document.getElementById('week-sel').value;
-    const data = collectData(week);
     const st = document.getElementById('save-status');
-    const json = JSON.stringify(data);
-    const key = storageKey(week);
     try {
-      if (hasStorage) {
-        const result = await window.storage.set(key, json);
-        if (result) {
-          st.textContent = '✓ Saved ' + new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
-          st.className = 'save-status saved';
-        } else { throw new Error('Storage returned null'); }
-      } else {
-        // Fallback: in-memory only (survives tab session but not reload)
-        memStore[key] = json;
-        st.textContent = '✓ Saved (session only — storage unavailable)';
-        st.className = 'save-status saved';
-      }
-    } catch(e) {
-      memStore[key] = json; // still save in memory
-      st.textContent = '✓ Saved in session (persistent storage unavailable)';
+      localStorage.setItem(storageKey(week), JSON.stringify(collectData(week)));
+      st.textContent = '✓ Saved ' + new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
       st.className = 'save-status saved';
-    }
-  }
-
-  async function loadData(week) {
-    const key = storageKey(week);
-    try {
-      if (hasStorage) {
-        const result = await window.storage.get(key);
-        if (result) return JSON.parse(result.value);
-      }
-      // Fallback to memory
-      if (memStore[key]) return JSON.parse(memStore[key]);
-      return null;
     } catch(e) {
-      if (memStore[key]) { try { return JSON.parse(memStore[key]); } catch(_) {} }
-      return null;
+      st.textContent = 'Save failed — ' + e.message;
+      st.className = 'save-status error';
     }
   }
 
-  async function clearData() {
+  function loadData(week) {
+    try {
+      const raw = localStorage.getItem(storageKey(week));
+      return raw ? JSON.parse(raw) : null;
+    } catch(e) { return null; }
+  }
+
+  function clearData() {
     if (!confirm('Clear all saved scorecard data? This cannot be undone.')) return;
     for (let w = 1; w <= 13; w++) {
-      delete memStore[storageKey(w)];
-      if (hasStorage) { try { await window.storage.delete(storageKey(w)); } catch(e) {} }
+      try { localStorage.removeItem(storageKey(w)); } catch(e) {}
     }
     document.getElementById('rep-name').value = '';
     document.getElementById('mgr-name').value = '';
@@ -755,7 +728,7 @@ What I need from my manager:</div></div>
     autoSave();
   }
 
-  async function renderScorecard() {
+  function renderScorecard() {
     const w = +document.getElementById('week-sel').value, p = getPhase(w), phase = scPhases[p];
     document.getElementById('sc-body').innerHTML = `
       <div class="sc-card">
@@ -802,7 +775,7 @@ What I need from my manager:</div></div>
       </div>`;
 
     // Load saved data for this week
-    const saved = await loadData(w);
+    const saved = loadData(w);
     if (saved) {
       if (saved.repName) document.getElementById('rep-name').value = saved.repName;
       if (saved.mgrName) document.getElementById('mgr-name').value = saved.mgrName;
